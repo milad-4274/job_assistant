@@ -21,7 +21,7 @@ services:
   backend:
     build: ./backend
     env_file: .env
-    volumes: [./data:/data, ./cv:/cv:ro, ./cover_letter:/cover_letter:ro]
+    volumes: [./data:/data, ./cv:/cv:ro, ./cv_de:/cv_de:ro, ./cover_letter:/cover_letter:ro, ./cover_letter_de:/cover_letter_de:ro]
     ports: ["8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}

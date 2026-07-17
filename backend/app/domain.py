@@ -5,7 +5,11 @@ from pydantic import BaseModel, Field
 class Status(str, Enum):
     DRAFT="DRAFT"; AWAITING_RESUME_APPROVAL="AWAITING_RESUME_APPROVAL"; AWAITING_COVER_BRIEF_APPROVAL="AWAITING_COVER_BRIEF_APPROVAL"; READY="READY"; NEEDS_REVIEW="NEEDS_REVIEW"
 class ProfileCreate(BaseModel): name: str; resume_text: str = Field(min_length=20)
-class ApplicationCreate(BaseModel): profile_id: int; job_description: str = Field(min_length=20); company: str | None=None; role: str | None=None; source_url: str | None=None; notes: str | None=Field(default=None, max_length=4000)
+ResumeType = Literal["fulltime", "workstudent"]
+Language = Literal["en", "de"]
+class ApplicationCreate(BaseModel):
+    profile_id: int; job_description: str = Field(min_length=20); company: str | None=None; role: str | None=None; source_url: str | None=None; notes: str | None=Field(default=None, max_length=4000)
+    resume_type: ResumeType = "fulltime"; language: Language = "en"; availability: str | None=Field(default=None, max_length=200)
 class Requirement(BaseModel): text: str; classification: str; evidence_ids: list[str]=[]; weight: float
 class MatchReport(BaseModel): score: int; requirements: list[Requirement]; strengths: list[str]; gaps: list[str]; formula: str
 class Change(BaseModel): id: str; kind: str; before: str | None=None; after: str; evidence_ids: list[str]; category: str | None=None; selected: bool=True
@@ -24,7 +28,7 @@ class AIRequirement(BaseModel):
 
 class AIChange(BaseModel):
     id: str
-    kind: Literal["bullet", "skill", "summary"]
+    kind: Literal["bullet", "skill", "skill_category", "summary"]
     before: str | None = None
     after: str
     evidence_ids: list[str] = []

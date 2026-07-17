@@ -93,6 +93,14 @@ class TemplateResume:
         self.skills = skills
         self.experiences = experiences
 
+SECTION_LABELS = {
+    "en": {"skills": "Technical Skills", "experience": "Work Experience"},
+    "de": {"skills": "Fachkenntnisse", "experience": "Berufserfahrung"},
+}
+
+def _template_root(language: str) -> Path:
+    return settings.cv_template_root_de if language == "de" else settings.cv_template_root
+
 def load_template() -> TemplateResume:
     root = settings.cv_template_root
     headline = strip_latex_comments((root / "section_headline.tex").read_text(encoding="utf-8"))
@@ -189,6 +197,16 @@ def apply_tailoring(resume: TemplateResume, changes: list, experience_order: lis
     bullet_overrides: dict[str, str] = {}
     new_bullets_by_experience: dict[str, list[str]] = {}
     for change in changes:
+        # Applied first so a same-response "skill" addition can already target the renamed/translated category.
+        if change.kind != "skill_category": continue
+        target = category_index.get(change.before)
+        if target is None: continue
+        target["items"] = [item.strip() for item in change.after.split(",") if item.strip()]
+        new_name = change.category or change.before
+        if new_name != change.before:
+            target["category"] = new_name
+            del category_index[change.before]; category_index[new_name] = target
+    for change in changes:
         if change.kind == "summary":
             summary = change.after
         elif change.kind == "skill":
@@ -216,16 +234,16 @@ def apply_tailoring(resume: TemplateResume, changes: list, experience_order: lis
 def render_headline(summary: str) -> str:
     return "\\begin{minipage}{\\textwidth}\n    " + to_latex(summary) + "\n\\end{minipage}\n"
 
-def render_competences(categories: list[dict]) -> str:
-    lines = ["\\sectionTitle{Technical Skills}{\\faTasks}", "\\begin{keywords}"]
+def render_competences(categories: list[dict], language: str = "en") -> str:
+    lines = [f"\\sectionTitle{{{SECTION_LABELS[language]['skills']}}}{{\\faTasks}}", "\\begin{keywords}"]
     for category in categories:
         items = ", ".join(to_latex(item) for item in category["items"])
         lines.append(f"        \\keywordsentry{{{to_latex(category['category'])}}}{{{items}}}")
     lines.append("    \\end{keywords}")
     return "\n".join(lines) + "\n"
 
-def render_experience(entries: list[dict]) -> str:
-    lines = ["\\sectionTitle{Work Experience}{\\faSuitcase}", "\\begin{experiences}", ""]
+def render_experience(entries: list[dict], language: str = "en") -> str:
+    lines = [f"\\sectionTitle{{{SECTION_LABELS[language]['experience']}}}{{\\faSuitcase}}", "\\begin{experiences}", ""]
     for n, entry in enumerate(entries):
         if n: lines += ["  \\emptySeparator", ""]
         item_lines = "\n".join(f"                        \\item {to_latex(b)}" for b in entry["bullets"])
@@ -243,12 +261,36 @@ def render_experience(entries: list[dict]) -> str:
     lines.append("\\end{experiences}")
     return "\n".join(lines) + "\n"
 
-def render_cv(application_id: int, output_root: Path, summary: str, categories: list[dict], entries: list[dict]) -> Path:
-    """Copies the cv/ template into the application's artifact folder, swaps in the tailored sections, and returns the folder ready for `lualatex cv.tex`."""
+def _cv_front_matter() -> str:
+    """The identity chrome (name, tagline, photo, socialinfo, bibliography, \\makecvheader) is identical across
+    languages and resume types, so it's captured once from the canonical English cv.tex rather than duplicated."""
+    text = (settings.cv_template_root / "cv.tex").read_text(encoding="utf-8")
+    return text[:text.index("\\input{section_headline}")]
+
+def render_document(resume_type: str) -> str:
+    """Builds cv.tex's \\input list. Working-student resumes lead with education (recency/relevance to an
+    active-studies candidate); full-time resumes lead with experience."""
+    education = "\t\\input{section_scolarite}\t\t\t\t% Section scolarité\n"
+    experience = "\t\\input{section_experience_short}\t\t% Section expérience\n"
+    ordered = [education, experience] if resume_type == "workstudent" else [experience, education]
+    body = [
+        "\t\\input{section_headline}\n",
+        "\t\\input{section_competences}\t\t\t\t% Section compétence\n",
+        *ordered,
+        "\t\\input{section_references}\t\t\t\t% Section références\n",
+        "\t\\input{section_interets}\t\t\t\t% Section intérêts\n",
+        "\n\\end{document}\n",
+    ]
+    return _cv_front_matter() + "".join(body)
+
+def render_cv(application_id: int, output_root: Path, summary: str, categories: list[dict], entries: list[dict], resume_type: str = "fulltime", language: str = "en") -> Path:
+    """Copies the language-appropriate cv/ template into the application's artifact folder, swaps in the tailored
+    sections plus a freshly ordered cv.tex, and returns the folder ready for `lualatex cv.tex`."""
     target = output_root / str(application_id) / "cv"
     if target.exists(): shutil.rmtree(target)
-    shutil.copytree(settings.cv_template_root, target)
+    shutil.copytree(_template_root(language), target)
     (target / "section_headline.tex").write_text(render_headline(summary), encoding="utf-8")
-    (target / "section_competences.tex").write_text(render_competences(categories), encoding="utf-8")
-    (target / "section_experience_short.tex").write_text(render_experience(entries), encoding="utf-8")
+    (target / "section_competences.tex").write_text(render_competences(categories, language), encoding="utf-8")
+    (target / "section_experience_short.tex").write_text(render_experience(entries, language), encoding="utf-8")
+    (target / "cv.tex").write_text(render_document(resume_type), encoding="utf-8")
     return target

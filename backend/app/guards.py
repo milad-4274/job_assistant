@@ -9,7 +9,7 @@ def summary_change_percent(before: str, after: str) -> float:
     same = sum(block.size for block in SequenceMatcher(a=original, b=candidate).get_matching_blocks())
     return round((1 - same / len(original)) * 100, 2)
 
-def validate_changes(changes: list[Change], evidence: set[str], canonical_summary: str="", source_text: str="") -> list[str]:
+def validate_changes(changes: list[Change], evidence: set[str], canonical_summary: str="", source_text: str="", language: str="en") -> list[str]:
     errors=[]
     for change in changes:
         if not change.evidence_ids or not set(change.evidence_ids).issubset(evidence): errors.append(f"{change.id}: unsupported evidence")
@@ -17,7 +17,8 @@ def validate_changes(changes: list[Change], evidence: set[str], canonical_summar
         if change.kind == "skill":
             skills=[skill.strip() for skill in change.after.split(",") if skill.strip()]
             if any(skill.lower() not in source_text.lower() for skill in skills): errors.append(f"{change.id}: skill is not in source inventory")
-        if change.kind == "summary" and summary_change_percent(change.before or canonical_summary, change.after) > 40: errors.append(f"{change.id}: summary exceeds 40% changed words")
+        # Word-overlap comparison is meaningless once the summary is being translated into another language.
+        if change.kind == "summary" and language == "en" and summary_change_percent(change.before or canonical_summary, change.after) > 40: errors.append(f"{change.id}: summary exceeds 40% changed words")
     return errors
 
 def escape_latex(value: str) -> str:
