@@ -1,0 +1,7 @@
+.env
+data/
+__pycache__/
+.pytest_cache/
+backend/.venv/
+web/node_modules/
+web/dist/
