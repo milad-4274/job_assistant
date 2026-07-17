@@ -35,22 +35,37 @@ def parse_identity() -> dict[str, str]:
 def _field(value: str) -> str:
     return escape_latex(value) if value else "\\empty"
 
-def render_information(identity: dict[str, str], company: str, paragraphs: list[str], language: str = "en") -> str:
+def recipient_fields(job_facts: dict[str, str]) -> dict[str, str]:
+    """Maps the app's job_facts (company_name/company_city/company_address/recipient_first_name/recipient_last_name/recipient_title) onto this template's own field names."""
+    job_facts = job_facts or {}
+    return {
+        "recipientfirstname": job_facts.get("recipient_first_name", ""),
+        "recipientlastname": job_facts.get("recipient_last_name", ""),
+        "recipientprefix": "",
+        "recipienttitle": job_facts.get("recipient_title", ""),
+        "companyaddress": job_facts.get("company_address", ""),
+        "companycity": job_facts.get("company_city", ""),
+        "companystate": "",
+        "companyzipcode": "",
+    }
+
+def render_information(identity: dict[str, str], company: str, recipient: dict[str, str] | None, paragraphs: list[str], language: str = "en") -> str:
+    recipient = recipient or {}
     lines = [f"\\newcommand*\\{field}{{{_field(identity.get(field, ''))}}}" for field in IDENTITY_FIELDS]
     lines.append(f"\\newcommand*\\letterdate{{{_letter_date(language)}}}")
     lines.append("")
-    lines += [f"\\newcommand*\\{field}{{\\empty}}" for field in RECIPIENT_FIELDS]
+    lines += [f"\\newcommand*\\{field}{{{_field(recipient.get(field, ''))}}}" for field in RECIPIENT_FIELDS]
     lines.append(f"\\newcommand*\\company{{{_field(company)}}}")
-    lines += [f"\\newcommand*\\{field}{{\\empty}}" for field in COMPANY_FIELDS if field != "company"]
+    lines += [f"\\newcommand*\\{field}{{{_field(recipient.get(field, ''))}}}" for field in COMPANY_FIELDS if field != "company"]
     lines.append("")
     body = "\n\n".join(escape_latex(p) for p in paragraphs)
     lines.append(f"\\newcommand*\\letter{{\n{body}\n}}")
     return "\n".join(lines) + "\n"
 
-def render_letter(application_id: int, output_root: Path, company: str, paragraphs: list[str], language: str = "en") -> Path:
+def render_letter(application_id: int, output_root: Path, identity: dict[str, str], company: str, recipient: dict[str, str] | None, paragraphs: list[str], language: str = "en") -> Path:
     """Copies the language-appropriate cover_letter/ template into the application's artifact folder and swaps in this application's information.tex."""
     target = output_root / str(application_id) / "cover_letter"
     if target.exists(): shutil.rmtree(target)
     shutil.copytree(_template_root(language), target)
-    (target / "information.tex").write_text(render_information(parse_identity(), company, paragraphs, language), encoding="utf-8")
+    (target / "information.tex").write_text(render_information(identity, company, recipient, paragraphs, language), encoding="utf-8")
     return target

@@ -11,7 +11,7 @@ def tokens(text: str) -> list[str]: return [x.lower() for x in re.findall(r"[A-Z
 def evidence_ledger(resume: TemplateResume, notes: str = "") -> dict[str,str]: return cv_template.evidence_ledger(resume, notes)
 
 def _default_order(resume: TemplateResume) -> list[ExperienceDecision]:
-    return [ExperienceDecision(experience_id=e["id"], include=True, order=i) for i, e in enumerate(resume.experiences)]
+    return [ExperienceDecision(experience_id=e["id"], include=True) for e in resume.experiences]
 
 def _extract(ai_output, ledger: dict[str, str], resume: TemplateResume) -> tuple[list[Requirement], list[Change], list[ExperienceDecision]]:
     valid_ids=set(ledger)
@@ -22,12 +22,11 @@ def _extract(ai_output, ledger: dict[str, str], resume: TemplateResume) -> tuple
         requirements.append(Requirement(text=item.text,classification=classification,evidence_ids=citations,weight={"must":.60,"responsibility":.25,"preferred":.10,"terminology":.05}[item.importance]))
     changes=[Change(**item.model_dump()) for item in ai_output.changes[:16]]
     valid_experience_ids={e["id"] for e in resume.experiences}
-    decided=[ExperienceDecision(experience_id=d.experience_id,include=d.include,order=d.order) for d in ai_output.experience_order if d.experience_id in valid_experience_ids]
+    decided=[ExperienceDecision(experience_id=d.experience_id,include=d.include) for d in ai_output.experience_order if d.experience_id in valid_experience_ids]
     decided_ids={d.experience_id for d in decided}
-    next_order=max((d.order for d in decided), default=-1)+1
     for entry in resume.experiences:
         if entry["id"] not in decided_ids:
-            decided.append(ExperienceDecision(experience_id=entry["id"],include=True,order=next_order)); next_order+=1
+            decided.append(ExperienceDecision(experience_id=entry["id"],include=True))
     return requirements, changes, decided
 
 def _language_violations(changes: list[Change], language: str) -> list[str]:
@@ -62,18 +61,21 @@ def _missing_coverage(resume: TemplateResume, changes: list[Change], decided: li
             if category["category"] not in translated_categories: missing.append(f"a kind=\"skill_category\" translation for the '{category['category']}' category (before=\"{category['category']}\")")
     return missing
 
-def analyze(resume: TemplateResume, job: str, notes: str = "", resume_type: str = "fulltime", language: str = "en", availability: str | None = None) -> tuple[MatchReport, Proposal, str]:
+def analyze(resume: TemplateResume, job: str, notes: str = "", resume_type: str = "fulltime", language: str = "en", availability: str | None = None) -> tuple[MatchReport, Proposal, str, dict]:
     ledger=evidence_ledger(resume, notes); source_text=cv_template.flatten_text(resume, notes); job_tokens=list(dict.fromkeys(tokens(job)))[:24]
     lang_violations: list[str]=[]
+    job_facts: dict={}
     try:
         ai_output=TailoringAI().analysis(cv_template.describe_for_ai(resume), job, ledger, notes, resume_type, language, availability)
         requirements,changes,decided=_extract(ai_output, ledger, resume)
+        job_facts=ai_output.job_facts.model_dump()
         lang_violations=_language_violations(changes, language)
         missing=_missing_coverage(resume, changes, decided, resume_type, language)
         if lang_violations or missing:
             hint="; ".join(lang_violations+missing)
             ai_output=TailoringAI().analysis(cv_template.describe_for_ai(resume), job, ledger, notes, resume_type, language, availability, strict_language=True, retry_hint=hint)
             requirements,changes,decided=_extract(ai_output, ledger, resume)
+            job_facts=ai_output.job_facts.model_dump()
             lang_violations=_language_violations(changes, language)
             missing=_missing_coverage(resume, changes, decided, resume_type, language)
             lang_violations += [f"missing: {m} - not provided even after a retry, original-language text was kept" for m in missing]
@@ -92,7 +94,7 @@ def analyze(resume: TemplateResume, job: str, notes: str = "", resume_type: str 
         report=MatchReport(score=score,requirements=requirements,strengths=strength,gaps=gaps,formula="Weighted evidence coverage: must-have 60%, responsibilities 25%, preferred 10%, terminology 5%.")
         proposal=Proposal(summary_change_percent=0,changes=changes,experience_order=decided,compliant=True)
         proposal.violations=validate_changes(proposal.changes,set(ledger),canonical_summary=resume.summary,source_text=source_text,language=language)+lang_violations; proposal.compliant=not proposal.violations
-        return report,proposal,source
+        return report,proposal,source,job_facts
     requirements=[]
     for word in job_tokens:
         hits=[key for key,value in ledger.items() if word in value.lower()]
@@ -110,7 +112,16 @@ def analyze(resume: TemplateResume, job: str, notes: str = "", resume_type: str 
             changes.append(Change(id=eid,kind="bullet",before=line,after=line,evidence_ids=[eid]))
     proposal=Proposal(summary_change_percent=0,changes=changes[:8],experience_order=decided,compliant=True)
     proposal.violations=validate_changes(proposal.changes,set(ledger),canonical_summary=resume.summary,source_text=source_text); proposal.compliant=not proposal.violations
-    return report,proposal,source
+    return report,proposal,source,job_facts
+
+def refine_resume(resume: TemplateResume, job: str, notes: str, feedback: str, resume_type: str = "fulltime", language: str = "en", availability: str | None = None) -> tuple[str, list[dict], list[dict]]:
+    """Re-runs the tailoring AI with the candidate's feedback on the current draft folded into the notes, then re-applies
+    every returned change (no selection step here - past initial approval, refinement is a direct instruction to act on)."""
+    ledger=evidence_ledger(resume, notes)
+    combined_notes=(notes + "\n\n" if notes else "") + f"USER FEEDBACK ON THE CURRENT TAILORED DRAFT (address this while staying evidence-grounded): {feedback}"
+    ai_output=TailoringAI().analysis(cv_template.describe_for_ai(resume), job, ledger, combined_notes, resume_type, language, availability)
+    _,changes,decided=_extract(ai_output, ledger, resume)
+    return cv_template.apply_tailoring(resume, changes, decided)
 
 def cover_brief(report: dict, resume_type: str = "fulltime") -> dict:
     approach="Connect the strongest supported requirements to specific resume evidence."
