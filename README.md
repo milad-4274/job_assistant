@@ -1,6 +1,8 @@
 # Job Application Tailor
 
-Local-first resume and cover-letter tailoring with evidence links, deterministic policy guards, and explicit approval gates.
+Local-first resume and cover-letter tailoring with evidence links, deterministic policy guards, and explicit approval gates. Résumés and cover letters render through your own personal LaTeX templates (`cv/`, `cover_letter/`) via `lualatex`.
+
+Full documentation, including architecture and workflow diagrams, lives in **[docs/overview.md](docs/overview.md)**.
 
 ## Quick start
 
@@ -8,7 +10,7 @@ Local-first resume and cover-letter tailoring with evidence links, deterministic
 2. Start Docker Desktop, then run `docker compose up --build`.
 3. Open http://localhost:5173. The API docs are at http://localhost:8000/docs.
 
-The initial profile is pasted into the app and stored as an immutable version. Paste a job description, inspect its explainable match report, approve selected resume changes, then approve the cover brief. PDFs are rendered only after these gates. Artifacts persist in `data/artifacts`.
+The initial profile is pasted into the app (pre-filled from `cv/`) and stored as an immutable version. Paste a job description, inspect its explainable match report, approve selected resume changes, then approve the cover brief. PDFs are rendered only after these gates. Artifacts persist in `data/artifacts`.
 
 ## Enable OpenAI tailoring
 
@@ -16,10 +18,8 @@ The initial profile is pasted into the app and stored as an immutable version. P
 2. Set `OPENAI_API_KEY=...` in the local `.env` file. Do not put this key in `web/`, source code, or a committed file.
 3. Restart the backend: `docker compose up -d --build backend`.
 
-With the key present, the backend uses OpenAI Structured Outputs for job analysis, resume proposals, and the cover letter. Without it, matching retains a deterministic local fallback, while cover-letter AI generation correctly remains blocked.
+With the key present, the backend uses OpenAI Structured Outputs for job analysis, resume proposals, and the cover letter. Without it, matching falls back to a deterministic keyword matcher, and cover-letter generation is blocked.
 
 ## Development
 
-The backend supports SQLite for quick local development: set `DATABASE_URL=sqlite:///./jobtailor.db`, then run `uvicorn app.main:app --reload` from `backend`. Run backend tests with `pytest`. The web app is a static React/TypeScript UI; Docker provides the simplest local run.
-
-This release uses a deterministic keyword/evidence analyzer so it runs without sending personal data to an LLM. The agent interfaces and typed models are intentionally isolated for a future configured provider.
+See [docs/development.md](docs/development.md) for backend-only/frontend-only setup, configuration variables, and how to swap in a different personal LaTeX template.
