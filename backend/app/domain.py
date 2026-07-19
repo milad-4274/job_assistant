@@ -21,6 +21,8 @@ class NotesUpdate(BaseModel): notes: str = Field(default="", max_length=4000)
 class CoverBriefApproval(BaseModel): approved: bool; tone: str | None=None; comment: str | None=None
 class RefineRequest(BaseModel): feedback: str = Field(min_length=3, max_length=2000)
 class CompanyFactsUpdate(BaseModel): facts: dict[str, str]
+TrackerStatus = Literal["pending", "interviewing", "offer", "accepted", "rejected", "withdrawn"]
+class TrackerUpdate(BaseModel): applied: bool; status: TrackerStatus; note: str | None = Field(default=None, max_length=2000)
 
 # These schemas are sent directly to the OpenAI SDK for Structured Outputs.
 class AIRequirement(BaseModel):
@@ -46,6 +48,8 @@ class AIJobFacts(BaseModel):
     company_name: str = ""
     company_city: str = ""
     company_address: str = ""
+    job_title: str = ""
+    job_city: str = ""
     recipient_first_name: str = ""
     recipient_last_name: str = ""
     recipient_title: str = ""

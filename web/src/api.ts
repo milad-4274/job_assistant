@@ -14,5 +14,7 @@ export const api={
   brief:(id:number)=>request<any>(`/applications/${id}/cover-brief`), coverApproval:(id:number,approved:boolean,tone?:string,comment?:string)=>request<any>(`/applications/${id}/cover-brief-approval`,{method:"POST",body:JSON.stringify({approved,tone,comment})}),
   coverRefine:(id:number,feedback:string)=>request<any>(`/applications/${id}/cover-refine`,{method:"POST",body:JSON.stringify({feedback})}),
   coverFinalize:(id:number)=>request<any>(`/applications/${id}/cover-finalize`,{method:"POST"}),
-  artifacts:(id:number)=>request<any[]>(`/applications/${id}/artifacts`)
+  artifacts:(id:number)=>request<any[]>(`/applications/${id}/artifacts`),
+  applications:()=>request<any[]>("/applications"),
+  updateTracker:(id:number,payload:{applied:boolean,status:string,note?:string})=>request<{tracker_applied:boolean,tracker_status:string,tracker_note:string|null}>(`/applications/${id}/tracker`,{method:"POST",body:JSON.stringify(payload)})
 };

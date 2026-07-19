@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from . import cover_letter_template, cv_template
 from .core import settings
 from .db import Base, engine, get_db
-from .domain import ApplicationCreate, Change, CompanyFactsUpdate, CoverBriefApproval, ExperienceDecision, IdentityUpdate, NotesUpdate, ProfileCreate, RefineRequest, ResumeApproval, Status
+from .domain import ApplicationCreate, Change, CompanyFactsUpdate, CoverBriefApproval, ExperienceDecision, IdentityUpdate, NotesUpdate, ProfileCreate, RefineRequest, ResumeApproval, Status, TrackerUpdate
 from .guards import validate_changes
 from .lang import detect_language
 from .models import Application, Approval, Artifact, Profile
@@ -46,7 +46,8 @@ def create_application(body: ApplicationCreate, db: Session=Depends(get_db)):
     report,proposal,analysis_source,job_facts=analyze(resume,body.job_description,body.notes or "",body.resume_type,body.language,body.availability)
     if body.company: job_facts["company_name"]=body.company
     analysis=report.model_dump() | {"source":analysis_source}
-    value=Application(**body.model_dump(),status=Status.AWAITING_RESUME_APPROVAL.value,analysis=analysis,proposal=proposal.model_dump(),job_facts=job_facts)
+    role=body.role or job_facts.get("job_title") or None
+    value=Application(**{**body.model_dump(),"role":role},status=Status.AWAITING_RESUME_APPROVAL.value,analysis=analysis,proposal=proposal.model_dump(),job_facts=job_facts)
     db.add(value); db.commit(); db.refresh(value); return {"id":value.id,"status":value.status,"job_facts":job_facts}
 @app.post("/api/v1/applications/{application_id}/reanalyze")
 def reanalyze(application_id:int,body:NotesUpdate,db:Session=Depends(get_db)):
@@ -60,7 +61,7 @@ def reanalyze(application_id:int,body:NotesUpdate,db:Session=Depends(get_db)):
 @app.post("/api/v1/applications/{application_id}/company-facts")
 def update_company_facts(application_id:int,body:CompanyFactsUpdate,db:Session=Depends(get_db)):
     a=application_or_404(application_id,db)
-    valid_fields={"company_name","company_city","company_address","recipient_first_name","recipient_last_name","recipient_title"}
+    valid_fields={"company_name","company_city","company_address","job_city","recipient_first_name","recipient_last_name","recipient_title"}
     facts=dict(a.job_facts or {})
     facts.update({field:value.strip() for field,value in body.facts.items() if field in valid_fields})
     a.job_facts=facts; db.commit()
@@ -91,6 +92,23 @@ def application_or_404(application_id:int,db:Session):
 @app.get("/api/v1/applications/{application_id}")
 def get_application(application_id:int,db:Session=Depends(get_db)):
     a=application_or_404(application_id,db); return {"id":a.id,"status":a.status,"company":a.company,"role":a.role,"resume_type":a.resume_type,"language":a.language,"availability":a.availability,"job_facts":a.job_facts or {}}
+@app.get("/api/v1/applications")
+def list_applications(db:Session=Depends(get_db)):
+    rows=db.query(Application).order_by(Application.created_at.desc()).all()
+    latest_artifact:dict[tuple[int,str],Artifact]={}
+    for artifact in db.query(Artifact).filter(Artifact.kind.in_(["resume_pdf","cover_letter_pdf"])).all():
+        key=(artifact.application_id,artifact.kind)
+        if key not in latest_artifact or artifact.created_at>latest_artifact[key].created_at: latest_artifact[key]=artifact
+    result=[]
+    for a in rows:
+        resume_artifact=latest_artifact.get((a.id,"resume_pdf")); cover_artifact=latest_artifact.get((a.id,"cover_letter_pdf"))
+        result.append({"id":a.id,"company":a.company or (a.job_facts or {}).get("company_name",""),"role":a.role,"job_city":(a.job_facts or {}).get("job_city",""),"status":a.status,"resume_type":a.resume_type,"language":a.language,"created_at":a.created_at,"tracker_applied":a.tracker_applied,"tracker_status":a.tracker_status,"tracker_note":a.tracker_note,"resume_built_at":resume_artifact.created_at if resume_artifact else None,"resume_artifact_id":resume_artifact.id if resume_artifact else None,"cover_letter_artifact_id":cover_artifact.id if cover_artifact else None})
+    return result
+@app.post("/api/v1/applications/{application_id}/tracker")
+def update_tracker(application_id:int,body:TrackerUpdate,db:Session=Depends(get_db)):
+    a=application_or_404(application_id,db)
+    a.tracker_applied=body.applied; a.tracker_status=body.status; a.tracker_note=body.note; db.commit()
+    return {"tracker_applied":a.tracker_applied,"tracker_status":a.tracker_status,"tracker_note":a.tracker_note}
 @app.get("/api/v1/applications/{application_id}/resume-structure")
 def get_resume_structure(application_id:int,db:Session=Depends(get_db)):
     a=application_or_404(application_id,db); profile=db.get(Profile,a.profile_id)
@@ -158,7 +176,7 @@ def resume_preview_pdf(application_id:int,db:Session=Depends(get_db)):
     a=application_or_404(application_id,db)
     path=settings.artifact_root/str(a.id)/"cv"/"cv.pdf"
     if not path.exists(): raise HTTPException(404,"No resume preview available yet")
-    return FileResponse(path,filename="resume-preview.pdf",media_type="application/pdf")
+    return FileResponse(path,filename="resume-preview.pdf",media_type="application/pdf",content_disposition_type="inline")
 @app.get("/api/v1/applications/{application_id}/cover-brief")
 def get_cover_brief(application_id:int,db:Session=Depends(get_db)): return application_or_404(application_id,db).cover_brief
 def _render_cover_preview(a:Application,profile:Profile,paragraphs:list[str]) -> Path:
@@ -218,7 +236,7 @@ def cover_preview_pdf(application_id:int,db:Session=Depends(get_db)):
     a=application_or_404(application_id,db)
     path=settings.artifact_root/str(a.id)/"cover_letter"/"main.pdf"
     if not path.exists(): raise HTTPException(404,"No cover letter preview available yet")
-    return FileResponse(path,filename="cover-letter-preview.pdf",media_type="application/pdf")
+    return FileResponse(path,filename="cover-letter-preview.pdf",media_type="application/pdf",content_disposition_type="inline")
 @app.post("/api/v1/applications/{application_id}/cover-finalize")
 def finalize_cover(application_id:int,db:Session=Depends(get_db)):
     a=application_or_404(application_id,db)

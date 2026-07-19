@@ -292,7 +292,10 @@ def apply_tailoring(resume: TemplateResume, changes: list, experience_order: lis
     return summary, categories, final_entries
 
 def _highlight(latex: str) -> str:
-    return "\\colorbox{yellow}{" + latex + "}"
+    # \colorbox can't wrap, so box each word separately (joined by normal breakable spaces)
+    # instead of the whole span -- soul's \hl wraps but its box reconstruction fatally
+    # errors on LuaLaTeX+fontspec ligatures/hyphenation, which German compounds hit constantly.
+    return " ".join("\\colorbox{yellow}{" + word + "}" for word in latex.split())
 
 def render_headline(summary: str, changed: bool = False) -> str:
     body = to_latex(summary)

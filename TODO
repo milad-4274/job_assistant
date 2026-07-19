@@ -2,3 +2,5 @@
 [done] use information of the job for the cover letter like company name
 [done] do not reorder experiences itself
 [done] pdf viewer and note to modify, highlighting changes if applicable
+create a tracker endpoint to fetch data from the backend and able to select applied, able to select status (pending, rejected, accepted, interviewed, etc) and write optional note
+matcher randomness, define criteria to make it more conssistent

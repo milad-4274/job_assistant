@@ -9,7 +9,44 @@ function guessLanguage(text:string):"en"|"de"{
  const enHits=(sample.match(/\b(and|the|with|for|you|we|our|experience|company|team|role|position|years|working)\b/g)||[]).length;
  return deHits>enHits?"de":"en";
 }
-const JOB_FACT_FIELDS:[string,string][]=[["company_name","Company name"],["company_city","Company city"],["company_address","Company address"],["recipient_first_name","Recipient first name"],["recipient_last_name","Recipient last name"],["recipient_title","Recipient title"]];
+const JOB_FACT_FIELDS:[string,string][]=[["company_name","Company name"],["company_city","Company city"],["company_address","Company address"],["job_city","Job location city"],["recipient_first_name","Recipient first name"],["recipient_last_name","Recipient last name"],["recipient_title","Recipient title"]];
+const TRACKER_STATUSES=["pending","interviewing","offer","accepted","rejected","withdrawn"];
+const RESUME_TYPE_LABELS:Record<string,string>={fulltime:"Full-time",workstudent:"Working student"};
+type TrackerDraft={applied:boolean,status:string,note:string};
+type SortKey="company"|"role"|"job_city"|"resume_type"|"status"|"resume_built_at"|"tracker_applied"|"tracker_status";
+const TRACKER_COLUMNS:[SortKey,string][]=[["company","Company"],["role","Role"],["job_city","City"],["resume_type","Type"],["status","Workflow"],["resume_built_at","Resume built"]];
+function sortValue(a:any,key:SortKey):string|number|null{
+ if(key==="resume_built_at")return a.resume_built_at?new Date(a.resume_built_at).getTime():null;
+ if(key==="tracker_applied")return a.tracker_applied?1:0;
+ const v=a[key]; return v===null||v===undefined||v===""?null:String(v).toLowerCase();
+}
+function Tracker(){
+ const [rows,setRows]=useState<any[]>([]),[drafts,setDrafts]=useState<Record<number,TrackerDraft>>({}),[savingId,setSavingId]=useState<number>(),[error,setError]=useState(""),[sort,setSort]=useState<{key:SortKey,dir:1|-1}>({key:"resume_built_at",dir:-1});
+ useEffect(()=>{api.applications().then(list=>{setRows(list);setDrafts(Object.fromEntries(list.map((a:any)=>[a.id,{applied:a.tracker_applied,status:a.tracker_status,note:a.tracker_note||""}])))}).catch(e=>setError(String(e)))},[]);
+ const setDraft=(id:number,patch:Partial<TrackerDraft>)=>setDrafts(d=>({...d,[id]:{...d[id],...patch}}));
+ const save=async(id:number)=>{try{setSavingId(id);setError("");const d=drafts[id];await api.updateTracker(id,{applied:d.applied,status:d.status,note:d.note||undefined})}catch(e){setError(String(e))}finally{setSavingId(undefined)}};
+ const toggleSort=(key:SortKey)=>setSort(s=>s.key===key?{key,dir:(s.dir*-1) as 1|-1}:{key,dir:-1});
+ const sortedRows=[...rows].sort((a,b)=>{
+  const av=sortValue(a,sort.key),bv=sortValue(b,sort.key);
+  if(av===null&&bv===null)return 0; if(av===null)return 1; if(bv===null)return -1;
+  return av<bv?-sort.dir:av>bv?sort.dir:0;
+ });
+ return <main className="wide"><header><h1>Application Tracker</h1><p>Track real-world outcomes for applications you've tailored.</p></header>{error&&<p className="error">{error}</p>}
+ <section><div className="table-wrap"><table className="tracker-table"><thead><tr>
+ {TRACKER_COLUMNS.map(([key,label])=><th key={key} className="sortable" onClick={()=>toggleSort(key)}>{label}{sort.key===key?(sort.dir===1?" ▲":" ▼"):""}</th>)}
+ <th>Files</th><th className="sortable" onClick={()=>toggleSort("tracker_applied")}>Applied{sort.key==="tracker_applied"?(sort.dir===1?" ▲":" ▼"):""}</th><th className="sortable" onClick={()=>toggleSort("tracker_status")}>Status{sort.key==="tracker_status"?(sort.dir===1?" ▲":" ▼"):""}</th><th>Note</th><th />
+ </tr></thead><tbody>
+ {sortedRows.map(a=>{const d=drafts[a.id]||{applied:false,status:"pending",note:""};return <tr key={a.id}>
+  <td>{a.company||"—"}</td><td>{a.role||"—"}</td><td>{a.job_city||"—"}</td><td>{RESUME_TYPE_LABELS[a.resume_type]||a.resume_type}</td><td><small className="muted">{a.status}</small></td>
+  <td>{a.resume_built_at?new Date(a.resume_built_at).toLocaleDateString():"—"}</td>
+  <td className="files">{a.resume_artifact_id?<a href={`/api/v1/applications/${a.id}/resume-preview.pdf`} target="_blank" rel="noreferrer">Resume</a>:<span className="muted">Resume</span>}{a.cover_letter_artifact_id?<a href={`/api/v1/applications/${a.id}/cover-preview.pdf`} target="_blank" rel="noreferrer">Cover letter</a>:<span className="muted">Cover letter</span>}</td>
+  <td><input type="checkbox" checked={d.applied} onChange={e=>setDraft(a.id,{applied:e.target.checked})} /></td>
+  <td><select value={d.status} onChange={e=>setDraft(a.id,{status:e.target.value})}>{TRACKER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</select></td>
+  <td><input value={d.note} onChange={e=>setDraft(a.id,{note:e.target.value})} placeholder="Optional note" /></td>
+  <td><button disabled={savingId===a.id} onClick={()=>save(a.id)}>Save</button></td>
+ </tr>})}
+ </tbody></table></div>{rows.length===0&&<p className="muted">No applications yet.</p>}</section></main>
+}
 function App(){
  const [step,setStep]=useState<Step>("intake"),[resume,setResume]=useState(""),[job,setJob]=useState(""),[company,setCompany]=useState(""),[notes,setNotes]=useState(""),[resumeType,setResumeType]=useState<"fulltime"|"workstudent">("fulltime"),[language,setLanguage]=useState<"en"|"de">("en"),[languageTouched,setLanguageTouched]=useState(false),[availability,setAvailability]=useState(""),[profileId,setProfileId]=useState<number>(),[identityDraft,setIdentityDraft]=useState<Record<string,string>>({}),[id,setId]=useState<number>(),[analysis,setAnalysis]=useState<any>(),[proposal,setProposal]=useState<any>(),[structure,setStructure]=useState<any>(),[jobFacts,setJobFacts]=useState<Record<string,string>>({}),[brief,setBrief]=useState<any>(),[coverTone,setCoverTone]=useState(""),[coverApproach,setCoverApproach]=useState(""),[resumeFeedback,setResumeFeedback]=useState(""),[coverFeedback,setCoverFeedback]=useState(""),[previewNonce,setPreviewNonce]=useState(0),[artifacts,setArtifacts]=useState<any[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false),[busyLabel,setBusyLabel]=useState("");
  useEffect(()=>{api.cvSeed().then(s=>setResume(r=>r||s.text)).catch(()=>{})},[]);
@@ -83,4 +120,4 @@ function App(){
  <button disabled={busy} onClick={finalizeCover}>Finalize</button></section>}
  {step==="ready"&&<section><h2>Artifacts ready</h2><p>Both approvals are recorded. Download the rendered PDFs or their reviewable LaTex sources below.</p><ul>{artifacts.map(a=><li key={a.id}><a href={`/api/v1/artifacts/${a.id}/download`}>{a.kind}</a> <small>{a.checksum.slice(0,12)}</small></li>)}</ul><button onClick={()=>location.reload()}>Start another application</button></section>}
  </main>}
-createRoot(document.getElementById("root")!).render(<App/>);
+createRoot(document.getElementById("root")!).render(location.pathname==="/tracker"?<Tracker/>:<App/>);
